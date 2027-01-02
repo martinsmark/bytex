@@ -47,14 +47,20 @@ public sealed class QuietRetest(RetestConfig config) : Strategy<RetestConfig>(co
     private void Decide(Bar bar)
     {
         decimal close = bar.Close.Value;
-        if (Cache.OrdersOpenCount(marketKey: Config.MarketKey) > 0 ||
-            Cache.OrdersInflight(marketKey: Config.MarketKey).Count > 0) { return; }
-        if (Portfolio.IsNetLong(Config.MarketKey))
+        bool Pending(OrderSide side) =>
+            Cache.OrdersOpenCount(marketKey: Config.MarketKey, strategyId: StrategyId, side: side) > 0 ||
+            Cache.OrdersInflight(marketKey: Config.MarketKey, strategyId: StrategyId, side: side).Count > 0;
+
+        if (Pending(OrderSide.Sell)) { return; }
+        bool buying = Pending(OrderSide.Buy);
+        if (buying || Portfolio.IsNetLong(Config.MarketKey))
         {
             _peak = Math.Max(_peak, close);
             _stop = Math.Max(_stop, _peak - 3m * _unit);
-            if (close <= _stop || ++_age >= 60)
+            if (close <= _stop || (!buying && ++_age >= 60))
             {
+                // The SIM venue can fill an entry over several bars. Stop adding when the setup fails.
+                if (buying) { CancelAllOrders(Config.MarketKey, OrderSide.Buy); }
                 _cooldown = 12;
                 CloseAllPositions(Config.MarketKey);
             }
