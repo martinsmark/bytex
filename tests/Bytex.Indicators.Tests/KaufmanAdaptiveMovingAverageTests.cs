@@ -1,4 +1,5 @@
 using Bytex.Core.Model;
+using Bytex.Indicators.Tests.Support;
 
 namespace Bytex.Indicators.Tests;
 
@@ -96,6 +97,27 @@ public class KaufmanAdaptiveMovingAverageTests
         Assert.Equal(11m, k.Value);
         k.UpdateRaw(10m);
         Assert.Equal(10.75m, k.Value);
+    }
+
+    [Fact]
+    public void Factory_uses_the_requested_quote_side_and_custom_smoothing()
+    {
+        var indicator = new BuiltinIndicatorFactory().Create("KAMA", new Dictionary<string, string>
+        {
+            ["lookback"] = "3", ["fast"] = "1", ["slow"] = "7", ["priceType"] = "Ask",
+        });
+        var kama = Assert.IsType<KaufmanAdaptiveMovingAverage>(indicator);
+
+        // The bid is fixed. After the three-ask seed, displacement/path is
+        // 6/6, 0/8, 4/8 and 6/6 in cents. Squared gains are 1, 1/16, 25/64 and 1.
+        decimal[] asks = [100m, 100.02m, 100.04m, 100.06m, 100.02m, 100m, 100m];
+        decimal[] expected = [100m, 100.01m, 100.02m, 100.06m, 100.0575m, 100.0350390625m, 100m];
+        for (int i = 0; i < asks.Length; i++)
+        {
+            indicator.Update(Make.Quote(99.99m, asks[i], ts: Make.Epoch2024.AddNanos(i * 1_000_000L)));
+            Assert.Equal(i >= 2, indicator.IsInitialized);
+            Assert.Equal(expected[i], kama.Value);
+        }
     }
 
     [Fact]
