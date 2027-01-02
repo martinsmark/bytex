@@ -39,3 +39,44 @@ This run reached 631 data events, with no logged fills. Selected console lines f
 11:51:28.123 info: Bytex.Live.TradingNode[0] Heartbeat: queue 0 pending / 663 processed, orders open 0, positions open 0, data 631, events 1
 11:51:30.520 info: Bytex.Live.TradingNode[0] Stopping trading node SANDBOX-001
 ```
+
+## Paper execution check on a second session
+
+On January 1, 2027 UTC, the same JSON ran again against the public feed with a 330-second timeout. The following console excerpts show one simulated buy and the change from zero open positions to one. Only the sandbox handled execution. Live prices and the occurrence of a crossover will vary.
+
+```text
+19:12:28.705 info: Bytex.Core.Engines.OrderCoordinator[0] Registered execution client HYPERLIQUID-SANDBOX for HYPERLIQUID
+19:12:39.566 info: Bytex.Adapters.Hyperliquid.HyperliquidDataClient[0] WebSocket connected to wss://api.hyperliquid.xyz/ws
+19:12:39.641 info: Bytex.Live.Sandbox.SandboxExecutionClient[0] Asked HYPERLIQUID for the book of bx-market:v2/HYPERLIQUID/BTC-PERP: this node's paper venue matches against it
+19:12:39.684 info: Bytex.Core.Portfolios.Portfolio[0] Initialized account MarginAccount(id=HYPERLIQUID-SANDBOX, type=Margin, base=None, balances=[100000.00000000 USDC])
+19:15:54.777 info: Bytex.Live.TradingNode[0] Heartbeat: queue 0 pending / 1051 processed, orders open 0, positions open 0, data 1031, events 1
+19:16:00.073 info: Bytex.Core.Engines.OrderCoordinator[0] OrderSubmitted(O-20270101-191600-001-001-1)
+19:16:00.089 info: Bytex.Core.Engines.OrderCoordinator[0] OrderAccepted(O-20270101-191600-001-001-1)
+19:16:00.158 info: Bytex.Core.Engines.OrderCoordinator[0] OrderFilled(O-20270101-191600-001-001-1, Buy 0.01000 @ 49025.0, commission=0.22061250 USDC, Taker)
+19:16:00.159 info: Bytex.Examples.Strategies.EmaCross[0] Filled Buy 0.01000 @ 49025.0 (Taker)
+19:16:09.784 info: Bytex.Live.TradingNode[0] Heartbeat: queue 0 pending / 1090 processed, orders open 0, positions open 1, data 1069, events 6
+19:17:24.778 info: Bytex.Live.TradingNode[0] Heartbeat: queue 0 pending / 1241 processed, orders open 0, positions open 1, data 1215, events 6
+```
+
+Count one execution here. The strategy's “Filled Buy” line echoes the coordinator's OrderFilled event. The notional is 0.01000 × 49,025.0 = 490.25 USDC and the reported commission corresponds to 4.5 basis points. The final excerpt still shows one paper position. The node configuration disables state persistence and does not request forced position closure on stop. This excerpt does not establish the terminal position after shutdown.
+
+For a fresh check, redirect the run command's output to `hl.log` with `>hl.log 2>&1`. Run this Python 3 snippet from the same directory. It checks the sandbox client, public feed, requested book and growth across heartbeats. A quiet session can pass without a fill.
+
+```python
+from pathlib import Path
+import re
+
+log = Path("hl.log").read_text()
+for marker in ("Registered execution client HYPERLIQUID-SANDBOX",
+               "WebSocket connected to wss://api.hyperliquid.xyz/ws",
+               "Asked HYPERLIQUID for the book of bx-market:v2/HYPERLIQUID/BTC-PERP"):
+    if marker not in log:
+        raise SystemExit("Missing " + marker)
+counts = [int(x) for x in re.findall(r"Heartbeat: .*? data (\d+),", log)]
+if len(counts) < 3 or counts != sorted(counts) or counts[-1] <= counts[0]:
+    raise SystemExit("Check session boundaries and feed activity")
+print("Data events", counts[0], "to", counts[-1])
+print("Simulated fills", log.count("OrderFilled("))
+```
+
+AI assistance was used for the run, log selection and checks.
